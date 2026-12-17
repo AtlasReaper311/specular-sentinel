@@ -229,5 +229,48 @@ class DriftAndDeliveryTests(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(report)), report)
 
 
+class QuietFlagTests(unittest.TestCase):
+    NOW = sentinel.datetime(2026, 12, 17, 18, 0, 0, tzinfo=sentinel.timezone.utc)
+
+    def _read(self, body: str | None) -> str | None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "quiet.json"
+            if body is not None:
+                path.write_text(body, encoding="utf-8")
+            return sentinel.read_quiet_until(str(path), self.NOW)
+
+    def test_no_file_means_not_quiet(self) -> None:
+        self.assertIsNone(self._read(None))
+
+    def test_future_deadline_is_returned_in_utc(self) -> None:
+        self.assertEqual(
+            self._read('{"until": "2026-12-17T20:00:00+00:00"}'), "2026-12-17T20:00:00Z"
+        )
+
+    def test_deadline_is_clamped_to_twelve_hours(self) -> None:
+        self.assertEqual(
+            self._read('{"until": "2026-12-20T00:00:00Z"}'), "2026-12-18T06:00:00Z"
+        )
+
+    def test_past_malformed_and_naive_flags_are_ignored(self) -> None:
+        for body in (
+            '{"until": "2026-12-17T17:00:00Z"}',
+            '{"until": "not a time"}',
+            '{"until": "2026-12-17T20:00:00"}',
+            '{"nope": 1}',
+            "not json",
+        ):
+            with self.subTest(body=body):
+                self.assertIsNone(self._read(body))
+
+    def test_report_carries_quiet_until_only_when_set(self) -> None:
+        with mock.patch.object(sentinel, "current_wsl_ip", return_value="172.20.1.5"),                 mock.patch.object(sentinel, "read_quiet_until", return_value="2026-12-17T20:00:00Z"),                 mock.patch.object(sentinel, "check_ollama", return_value={"ok": True}),                 mock.patch.object(sentinel, "check_corpus_health", return_value={"ok": True}),                 mock.patch.object(sentinel, "check_corpus_search", return_value={"ok": True}):
+            quiet = sentinel.build_report(sentinel.load_config(), {})
+            self.assertEqual(quiet["quiet_until"], "2026-12-17T20:00:00Z")
+            with mock.patch.object(sentinel, "read_quiet_until", return_value=None):
+                plain = sentinel.build_report(sentinel.load_config(), {})
+            self.assertNotIn("quiet_until", plain)
+
+
 if __name__ == "__main__":
     unittest.main()

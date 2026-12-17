@@ -50,6 +50,12 @@ systemctl list-timers specular-sentinel.timer      # when the next pass fires
 
 Each journal line is one run: `3/3 checks ok, ip=172.20.4.11 -> report 200`.
 
+## Planned quiet
+
+Before gaming or powering Core off, AI-Stack-Control writes `{"until": "<ISO 8601 with timezone>"}` to `QUIET_FILE` (default `/var/lib/specular-sentinel/quiet.json`) and starts the service once. While the file holds a future time, each report carries `quiet_until` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), so the edge can treat expected silence or expected AI-service downtime as `machine_silent` rather than a failure.
+
+The flag is advisory and expires by itself. A missing, unreadable, malformed, timezone-less or past flag adds no field, and a deadline more than 12 hours ahead is clamped to 12 hours. The sentinel never reads or sends anything else from the file.
+
 ## The reachability model
 
 Three checks per pass, each shape-validated rather than status-code-validated:

@@ -70,6 +70,9 @@ def load_config() -> dict:
         "report_key": os.environ.get("INFRA_REPORT_KEY", ""),
         "ollama_url": os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"),
         "corpus_url": os.environ.get("CORPUS_URL", "http://127.0.0.1:8092"),
+        "quiet_file": os.environ.get(
+            "QUIET_FILE", "/var/lib/specular-sentinel/quiet.json"
+        ),
         "state_file": os.environ.get(
             "STATE_FILE", "/var/lib/specular-sentinel/state.json"
         ),
@@ -289,11 +292,40 @@ def save_state(path: str, state: dict) -> None:
 # --------------------------------------------------------------------- #
 
 
+MAX_QUIET_SECONDS = 12 * 3600
+
+
+def read_quiet_until(path: str, now: datetime | None = None) -> str | None:
+    """Return the planned-quiet deadline from the flag file, or None.
+
+    The flag is written by AI-Stack-Control when Atlas starts gaming mode, as
+    {"until": "<ISO 8601 with timezone>"}. It is advisory and expires by
+    itself: a missing, unreadable, malformed or already-past flag means "not
+    quiet", and a deadline further than 12 hours away is clamped, so a
+    forgotten flag can never hide a real failure for long.
+    """
+    now = now or datetime.now(timezone.utc)
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        until = datetime.fromisoformat(str(raw["until"]).replace("Z", "+00:00"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if until.tzinfo is None:
+        return None
+    until = until.astimezone(timezone.utc)
+    if until <= now:
+        return None
+    limit = now.timestamp() + MAX_QUIET_SECONDS
+    if until.timestamp() > limit:
+        until = datetime.fromtimestamp(limit, tz=timezone.utc)
+    return until.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def build_report(cfg: dict, prev_state: dict) -> dict:
     ip = current_wsl_ip()
     prev_ip = prev_state.get("wsl_ip")
     ip_changed = bool(prev_ip and ip and prev_ip != ip)
-    return {
+    report = {
         "sentinel": f"{SENTINEL_NAME}/{SENTINEL_VERSION}",
         "machine": cfg["machine"],
         "ts": now_iso(),
@@ -306,6 +338,10 @@ def build_report(cfg: dict, prev_state: dict) -> dict:
             "corpus_search": check_corpus_search(cfg),
         },
     }
+    quiet_until = read_quiet_until(cfg["quiet_file"])
+    if quiet_until:
+        report["quiet_until"] = quiet_until
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:
