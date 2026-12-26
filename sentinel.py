@@ -69,7 +69,7 @@ def load_config() -> dict:
         ),
         "report_key": os.environ.get("INFRA_REPORT_KEY", ""),
         "ollama_url": os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"),
-        "corpus_url": os.environ.get("CORPUS_URL", "http://127.0.0.1:8092"),
+        "corpus_url": os.environ.get("CORPUS_URL", "http://127.0.0.1:18092"),
         "quiet_file": os.environ.get(
             "QUIET_FILE", "/var/lib/specular-sentinel/quiet.json"
         ),
